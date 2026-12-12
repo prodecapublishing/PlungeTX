@@ -1,7 +1,7 @@
 import { store, exportBackup, normalizeBackup } from './store.js';
 import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
-import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart } from './native.js';
+import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, ownMusicSession, duckOthers } from './native.js';
 import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
 import {
   C, CALM, HARD_COLD, SCAN, HARD_HEAT, SAVAGE_COLD, SAVAGE_HEAT,
@@ -24,7 +24,7 @@ for (const key of Object.keys(DEF)) S[key] = Object.assign({}, DEF[key], saved[k
 if (!['harper_32', 'george', 'john-rhys-davies'].includes(S.g.voice)) S.g.voice = 'harper_32';
 if (typeof S.g.heart !== 'boolean') S.g.heart = false;
 if (S.s.track === 'cedar') S.s.track = 'firstlight';
-if (!['off', 'firstlight', 'hearth', 'stillness'].includes(S.s.track)) S.s.track = 'firstlight';
+if (!['off', 'firstlight', 'hearth', 'stillness', 'own'].includes(S.s.track)) S.s.track = 'firstlight';
 
 const PACE = { slow: 4.6, standard: 3.4, fast: 2.4 };
 const PRESETS = { beginner: 60, intermediate: 120, advanced: 240 };
@@ -51,7 +51,11 @@ const totalWords = (sec) => {
   return `${h} h ${m} m`;
 };
 
-const audio = createAudio({ musicVol: () => S.g.musicVol });
+const audio = createAudio({
+  musicVol: () => S.g.musicVol,
+  onDuckOthers: (on) => duckOthers(on),
+  onSession: (active) => ownMusicSession(active)
+});
 const voice = createVoice({
   voiceId: () => S.g.voice,
   onDuck: (on) => audio.duck(on)
@@ -109,15 +113,17 @@ function setK(key, value) {
   refresh();
 }
 
+const OWN_LINE = 'Start Spotify or Apple Music first; PlungeTX will play alongside it.';
 const HEAT_TRACKS = [
   { id: 'off', name: 'Off', line: 'Quiet. The gong and the voice stay.' },
+  { id: 'own', name: 'My own music', line: OWN_LINE },
   { id: 'firstlight', name: 'First Light', line: 'Soft piano and slow ambient pads.' },
   { id: 'hearth', name: 'Soft Rain', line: 'Rain over a slow, warm ambient bed.' },
   { id: 'stillness', name: 'Stillness', line: 'Ethereal, tape-soft meditation.' }
 ];
 
 function fillTracks() {
-  const html = Object.entries(audio.tracks)
+  const html = '<option value="own">My own music</option>' + Object.entries(audio.tracks)
     .filter(([, track]) => !track.file)
     .map(([key, track]) => `<option value="${key}">${track.name}</option>`).join('');
   document.querySelectorAll('select.trk').forEach((sel) => { sel.innerHTML = html; });
@@ -185,6 +191,7 @@ function refresh() {
   $('cHotV').textContent = `${c.hotF}°F / ${fToC(c.hotF)}°C`;
   $('cColdV').textContent = `${c.coldF}°F / ${fToC(c.coldF)}°C`;
   $('cMusicOpts').hidden = !c.music;
+  $('cOwnHint').hidden = c.trackCold !== 'own';
   const b = S.b;
   const pace = PACE[b.pace];
   const est = Math.round((b.rounds * (b.breaths * pace + 95 + 22) + 12) / 60);
@@ -197,6 +204,7 @@ function refresh() {
   $('iTempRow').hidden = !S.i.tempOn;
   $('iTempV').textContent = `${S.i.tempF}°F / ${fToC(S.i.tempF)}°C`;
   $('iMusicOpts').hidden = !S.i.music;
+  $('iOwnHint').hidden = S.i.track !== 'own';
   $('sDur').textContent = fmt(sDuration());
   $('sCustomRow').hidden = S.s.preset !== 'custom';
   $('sTempV').textContent = `${S.s.tempF}°F / ${fToC(S.s.tempF)}°C`;
@@ -392,6 +400,7 @@ function endSession() {
   stopLoop();
   cancelEnd();
   unwake();
+  audio.disarmSession();
   stopHeart();
   audio.keepAlive(false);
   audio.resume();
@@ -401,6 +410,8 @@ function endSession() {
 let hrSamples = [];
 let hrLast = null;
 let hrState = 'off';
+let hrMessage = '';
+const HEART_HELP = 'Tap to allow heart rate access. If you said no before, turn it on in the Health app → your profile → Apps → PlungeTX.';
 
 function secondsLeft() {
   if (!sess) return null;
@@ -458,7 +469,7 @@ function paintHr() {
   }
   el.hidden = false;
   if (hrState === 'denied') {
-    el.textContent = 'Heart rate is off. Allow PlungeTX in the Health app to turn it on.';
+    el.textContent = (hrMessage ? hrMessage + ' ' : '') + HEART_HELP;
     return;
   }
   if (!hrLast) {
@@ -472,11 +483,13 @@ async function beginHeart() {
   hrSamples = [];
   hrLast = null;
   hrState = 'off';
+  hrMessage = '';
   paintHr();
   if (!sess || sess.type === 'breath' || !isNative() || !S.g.heart) return;
   const auth = await requestHeart();
   if (!auth || !auth.granted) {
     hrState = 'denied';
+    hrMessage = (auth && auth.message) || '';
     paintHr();
     return;
   }
@@ -510,6 +523,7 @@ function withHrShare(card, hr) {
 }
 function beginAudio() {
   audio.unlock();
+  audio.armSession();
   voice.unlock();
   audio.ensure();
   audio.keepAlive(true);
@@ -762,6 +776,8 @@ function slowBreath(t) {
 
 function startBath() {
   beginAudio();
+  audio.setOwnMusic(S.i.track === 'own');
+  if (S.i.music) audio.playTrack(S.i.track, 5);
   voiceOn = !!S.i.voice;
   const dur = iDuration();
   const prep = Math.round(S.i.prep * 60);
@@ -802,7 +818,6 @@ function startBath() {
   $('baPause').textContent = 'Pause';
   show('bath');
   setPhase('prep');
-  if (S.i.music) audio.playTrack(S.i.track, 5);
   setMedia('Ice bath');
   startLoop(tickBath);
   beginHeart();
@@ -923,6 +938,8 @@ $('iStart').onclick = startBath;
 /* ---------- sauna ---------- */
 function startSauna() {
   beginAudio();
+  audio.setOwnMusic(S.s.track === 'own');
+  if (S.s.music && S.s.track !== 'off') audio.playTrack(S.s.track, 6);
   voiceOn = !!S.s.voice;
   const dur = sDuration();
   sess = {
@@ -947,7 +964,6 @@ function startSauna() {
   $('baPause').textContent = 'Pause';
   show('bath');
   setPhase('heat');
-  if (S.s.music && S.s.track !== 'off') audio.playTrack(S.s.track, 6);
   setMedia('Sauna');
   startLoop(tickSauna);
   beginHeart();
@@ -1053,6 +1069,7 @@ function cxEnter() {
     audio.buzz(80);
     const line = coachLine(hard(), s.idx === 0 ? C.intoHeatSettle : C.backIntoHeat, C.intoHeatOwn);
     speak(prefix.concat(line), true);
+    audio.setOwnMusic(S.s.track === 'own');
     if (S.c.music && S.s.track !== 'off') audio.playTrack(S.s.track, 5);
   } else if (step.k === 'c') {
     ba.phase.textContent = `Round ${step.r} of ${total} · Cold`;
@@ -1062,6 +1079,7 @@ function cxEnter() {
     audio.gong(50, 0.12);
     audio.buzz([60, 80, 60]);
     speak(prefix.concat(coachLine(hard(), C.intoTheCold, C.getIn)), true);
+    audio.setOwnMusic(S.c.trackCold === 'own');
     if (S.c.music) audio.playTrack(S.c.trackCold, 4);
   } else {
     const toCold = step.to === 'c';
@@ -1944,8 +1962,8 @@ function setupHeartSetting() {
   const hint = $('gHeartHint');
   const describe = () => {
     hint.textContent = S.g.heart
-      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running.'
-      : 'Off. Those sessions stay on the timer only.';
+      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running. ' + HEART_HELP
+      : HEART_HELP;
   };
   describe();
   box.onchange = async () => {
@@ -1960,7 +1978,7 @@ function setupHeartSetting() {
       box.checked = false;
       S.g.heart = false;
       store.set('settings', S);
-      hint.textContent = 'Heart rate stays off until you allow PlungeTX in Settings → Health → PlungeTX.';
+      hint.textContent = ((auth && auth.message) ? auth.message + ' ' : '') + HEART_HELP;
       return;
     }
     S.g.heart = true;

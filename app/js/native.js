@@ -73,9 +73,13 @@ export function setStatusBar(darkBackground) {
 
 export async function requestHeart() {
   const h = plugin('HealthHeart');
-  if (!h) return { granted: false, reason: 'unavailable' };
+  if (!h || !h.requestAuthorization) {
+    return { granted: false, reason: 'unavailable', message: 'The heart-rate plugin is not available in this build.' };
+  }
   try { return await h.requestAuthorization(); }
-  catch (e) { return { granted: false, reason: 'denied' }; }
+  catch (e) {
+    return { granted: false, reason: 'error', message: (e && e.message) ? e.message : 'Health authorization failed.' };
+  }
 }
 
 let heartListen = null;
@@ -103,6 +107,20 @@ export async function stopHeart() {
   const h = plugin('HealthHeart');
   if (!h) return;
   try { await h.stop(); } catch (e) {}
+}
+
+export function ownMusicSession(active) {
+  const mix = plugin('AudioMix');
+  if (!mix) return;
+  const run = active ? mix.begin() : mix.end();
+  if (run && run.catch) run.catch(() => {});
+}
+
+export function duckOthers(on) {
+  const mix = plugin('AudioMix');
+  if (!mix || !mix.duck) return;
+  const run = mix.duck({ on: !!on });
+  if (run && run.catch) run.catch(() => {});
 }
 
 export async function queryHeart(startMs, endMs) {
