@@ -758,10 +758,11 @@ footer {
   margin-top: .85rem;
 }
 
-/* ── BOOK (text only) ── */
-#book { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-#book .book-info { max-width: 640px; }
-#book .label { justify-content: center; }
+/* ── BOOK ── */
+#book { grid-template-columns: 1fr 1fr; align-items: start; text-align: left; }
+#book .book-info { max-width: none; }
+#book .label { justify-content: flex-start; }
+#book .contact-actions { justify-content: flex-start; }
 
 /* ── APP ── */
 .nav-links a.nav-app { white-space: nowrap; color: var(--ice); display: inline-flex; align-items: center; gap: .45rem; }

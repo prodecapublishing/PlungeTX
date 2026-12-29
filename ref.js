@@ -1,4 +1,4 @@
-/* Saves ?ref= codes and adds "Referral code: CODE" to booking texts. */
+/* Saves ?ref= codes and adds them to texts sent to (832) 895-1693. */
 var PlungeTXRef = (function () {
   function sanitizeRef(value) {
     if (!value) return '';
@@ -28,7 +28,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = PlungeTXRe
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   (function () {
     var STORAGE_KEY = 'plungetxRef';
-    var PHONE = '3465369270';
+    var SMS_PHONE = '8328951693';
 
     function readCode() {
       try { return PlungeTXRef.sanitizeRef(localStorage.getItem(STORAGE_KEY)); }
@@ -52,9 +52,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var links = document.querySelectorAll('a[href^="sms:"], a[data-sms-body]');
       for (var i = 0; i < links.length; i++) {
         var extra = links[i].getAttribute('data-sms-body') || '';
-        var href = PlungeTXRef.buildSms(PHONE, PlungeTXRef.messageBody(extra, code), navigator.userAgent);
-        links[i].setAttribute('href', href);
+        links[i].setAttribute('href', PlungeTXRef.buildSms(SMS_PHONE, PlungeTXRef.messageBody(extra, code), navigator.userAgent));
       }
+      var field = document.getElementById('ref-code');
+      if (field) field.value = code;
       var status = document.getElementById('ref-status');
       if (!status) return;
       if (!code) {
@@ -63,7 +64,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       status.hidden = false;
-      status.textContent = 'Texts from this browser will include "Referral code: ' + code + '".';
+      status.textContent = 'Referral code ' + code + ' is saved. It will be included if you text (832) 895-1693 or send the form.';
     }
 
     function boot() {
