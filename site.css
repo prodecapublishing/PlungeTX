@@ -586,6 +586,16 @@ footer {
 }
 .footer-logo span { color: var(--cyan); }
 .footer-copy { color: var(--muted); font-size: .75rem; font-weight: 300; text-align: center; line-height: 1.7; }
+.footer-copy a { color: var(--muted); text-decoration: none; }
+.footer-copy a:hover { color: var(--cyan); }
+.contact-actions {
+  display: flex; gap: .8rem; flex-wrap: wrap;
+  justify-content: center; margin-top: .4rem;
+}
+.contact-actions.left { justify-content: flex-start; }
+.about-body .about-link { margin-right: 1.2rem; }
+.area-phone-label a { color: var(--cyan); text-decoration: none; }
+.pricing-notes a { color: var(--cyan); text-decoration: none; }
 .footer-links { display: flex; gap: .7rem 1.15rem; flex-wrap: wrap; justify-content: flex-end; max-width: 520px; }
 .footer-links a {
   color: var(--muted); text-decoration: none;
